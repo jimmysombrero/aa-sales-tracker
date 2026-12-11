@@ -22,7 +22,7 @@ class DataHandler {
                 if (typeof n === "number" && Number.isFinite(n)) counts[item] = n;
             }
 
-            return stored;
+            return counts;
         } catch (error) {
             console.log(error);
 
