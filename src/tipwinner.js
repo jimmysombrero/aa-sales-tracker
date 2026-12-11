@@ -12,7 +12,7 @@ class TipWinner {
     constructor() {
         this.dataHandler = new DataHandler(FILEPATH, WINNERS);
         this.winners = undefined;
-        this.loadData();
+        this.ready = this.loadData();
     }
 
     async loadData() {
@@ -52,9 +52,9 @@ class TipWinner {
 
     resetWinner(winner) {
         this.winners[winner] = 0;
-        this.dataHandler.saveData(winners);
+        this.dataHandler.saveData(this.winners);
 
-        return winners;
+        return this.winners;
     }
 }
 

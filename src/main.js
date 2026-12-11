@@ -32,14 +32,21 @@ const port = 3249;
 const SECRET = `${process.env.SALES_UPDATER_KEY}`;
 const PLATFORMS = ["twitch", "youtube"];
 
-let salesData = { product: '', amount: 0, platform: 'twitch' };
-let winnerData = { winner: '' };
+// Request state lives on res.locals, never at module scope. A module-level
+// object gets overwritten by whichever request parses next, and these handlers
+// read it after an await -- so they would reply with another request's values.
 
 function fill(template, values) {
   return template.replace(
     /\{(\w+)\}/g,
     (m, name) => name in values ? String(values[name]) : String(0),
   );
+}
+
+// Every response is a chat body: 200 + text/plain. Twitch rejects
+// non-200, and anything but text/plain gets mangled in chat.
+function sendChat(res, message) {
+  res.status(200).type("text/plain").send(message);
 }
 
 //validate API key
@@ -49,31 +56,37 @@ const parseSalesGetRequest = (req, res, next) => {
   const key = req.query['key'];
 
   if (SECRET !== key) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Could not validate API key.");
+    return sendChat(res, "Could not validate API key.");
   }
 
-  salesData.product = req.query['item'];
+  const sales = {
+    product: req.query['item'],
+    amount: Number(req.query['amount']),
+    platform: req.query['app'],
+  };
   const bypassChecks = (req.path === "/sales" || req.path === "/resetSales");
 
   //make sure the product is in the items array
-  if ((bypassChecks === false && salesData.product === undefined) || 
-      (salesData.product !== undefined && ITEMS.includes(salesData.product) === false)) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Item must be one of fireball | transfusion | waterhazard");
+  if ((bypassChecks === false && sales.product === undefined) || 
+      (sales.product !== undefined && ITEMS.includes(sales.product) === false)) {
+    return sendChat(res, "Item must be one of fireball | transfusion | waterhazard");
   }
 
   const something = req.query['amount'];
-  salesData.amount = Number(something);
   //make sure amount is an integer less than or equal to 100
   //hopefully we don't sell more than 100 drinks at a time
   if ((bypassChecks === false && something === undefined) || 
-      (something !== undefined && (Number.isInteger(salesData.amount) === false || salesData.amount > 100))) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Amount must be an integer.");
+      (something !== undefined && (Number.isInteger(sales.amount) === false || sales.amount > 100))) {
+    return sendChat(res, "Amount must be an integer.");
   }
 
-  salesData.platform = req.query['app'];
-  if (PLATFORMS.includes(salesData.platform) === false) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Platform must be one of twitch | youtube");
+  if (PLATFORMS.includes(sales.platform) === false) {
+    return sendChat(res, "Platform must be one of twitch | youtube");
   }
+
+  //publish only after every check passes, so a handler can't act on a
+  //half-validated request
+  res.locals.sales = sales;
 
   next();
 }
@@ -82,16 +95,18 @@ const parseTipsWinner = (req, res, next) => {
   const key = req.query['key'];
 
   if (SECRET !== key) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Could not validate API key.");
+    return sendChat(res, "Could not validate API key.");
   }
 
-  winnerData.winner = req.query['winner'];
+  const winner = req.query['winner'];
 
-  const bypassChecks = (req.path === "/resetWinners" || req.path === "/winners") && winnerData.winner === undefined;
+  const bypassChecks = (req.path === "/resetWinners" || req.path === "/winners") && winner === undefined;
 
-  if (bypassChecks === false && WINNERS.includes(winnerData.winner) === false) {
-    return res.status(200).set("content-type:text/plain; charset=utf-8").send("Winner must be one of twitch | youtube | golfers.");
+  if (bypassChecks === false && WINNERS.includes(winner) === false) {
+    return sendChat(res, "Winner must be one of twitch | youtube | golfers.");
   }
+
+  res.locals.winner = winner;
 
   next();
 }
@@ -101,82 +116,88 @@ async function main() {
     res.send("Nothing to see here!")
   });
 
+  await Promise.all([salesTracker.ready, tipWinner.ready]);
+
+  app.use("/api", apiRouter);
+
+  const imagesRouter = express.Router();
+  imagesRouter.use(express.static("/mnt/data/images"));
+  app.use("/images", imagesRouter);
+
   app.listen(port, () => {
     console.log(`Sales tracker listening on port ${port}`);
   });
 
-  app.use("/api", apiRouter);
-
   apiRouter.get("/add", parseSalesGetRequest, async (req, res) => {
-    const amountSold = await salesTracker.add(salesData);
+    const amountSold = await salesTracker.add(res.locals.sales);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(salesTracker.getReply(salesData.platform, salesData.product, amountSold));
+    sendChat(res, salesTracker.getReply(res.locals.sales.platform, res.locals.sales.product, amountSold));
   });
 
   apiRouter.get("/remove", parseSalesGetRequest, async (req, res) => {
-    const amountSold = await salesTracker.remove(salesData);
+    const amountSold = await salesTracker.remove(res.locals.sales);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(salesTracker.getReply(salesData.platform, salesData.product, amountSold));
+    sendChat(res, salesTracker.getReply(res.locals.sales.platform, res.locals.sales.product, amountSold));
   });
 
   apiRouter.get("/resetSales", parseSalesGetRequest, async (req, res) => {
     const data = await salesTracker.reset();
-    const salesTemplate = salesTracker.getSalesTemplate(salesData.platform);
+    const salesTemplate = salesTracker.getSalesTemplate(res.locals.sales.platform);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(salesTemplate, data));
+    sendChat(res, fill(salesTemplate, data));
   });
 
   apiRouter.get("/setSales", parseSalesGetRequest, async (req, res) => {
-    const amountSold = await salesTracker.setSales(salesData);
+    const amountSold = await salesTracker.setSales(res.locals.sales);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(salesTracker.getReply(salesData.platform, salesData.product, amountSold));
+    sendChat(res, salesTracker.getReply(res.locals.sales.platform, res.locals.sales.product, amountSold));
   });
 
   apiRouter.get("/sales", parseSalesGetRequest, async (req, res) => {
     let response;
-    let salesTemplate = salesTracker.getSalesTemplate(salesData.platform);
+    const salesTemplate = salesTracker.getSalesTemplate(res.locals.sales.platform);
     let soldAmount;
-    let product = salesData.product;
+    let product = res.locals.sales.product;
 
     if (product === undefined) {
       soldAmount = await salesTracker.getTotalSalesCount();
       response = fill(salesTemplate, soldAmount);
     } else {
       soldAmount = await salesTracker.getProductSalesCount(product);
-      response = salesTracker.getReply(salesData.platform, product, soldAmount);
+      response = salesTracker.getReply(res.locals.sales.platform, product, soldAmount);
     }
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(response);
+    sendChat(res, response);
   });
 
   apiRouter.get("/addWinner", parseTipsWinner, async (req, res) => {
-    const winners = await tipWinner.addWinner(winnerData.winner);
+    const winners = await tipWinner.addWinner(res.locals.winner);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(tipWinner.getWinnerTemplate(), winners));
+    sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 
   apiRouter.get("/removeWinner", parseTipsWinner, async (req, res) => {
-    const winners = await tipWinner.removeWinner(winnerData.winner);
+    const winners = await tipWinner.removeWinner(res.locals.winner);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(tipWinner.getWinnerTemplate(), winners));
+    sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 
   apiRouter.get("/winners", parseTipsWinner, async (req, res) => {
     const winners = tipWinner.getWinners();
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(tipWinner.getWinnerTemplate(), winners));
+    sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 
   apiRouter.get("/resetWinner", parseTipsWinner, async (req, res) => {
-    const winners = tipWinner.resetWinner(winnerData.winner);
+    const winners = tipWinner.resetWinner(res.locals.winner);
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(tipWinner.getWinnerTemplate(), winners));
+    sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 
   apiRouter.get("/resetWinners", parseTipsWinner, async (req, res) => {
     const winners = tipWinner.resetWinners();
 
-    res.status(200).set("content-type:text/plain; charset=utf-8").send(fill(tipWinner.getWinnerTemplate(), winners));
+    sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 }
 

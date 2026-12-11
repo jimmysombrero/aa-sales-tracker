@@ -3,7 +3,7 @@ import {DataHandler} from './datahandler.js'
 
 dotenv.config({ quiet: true });
 
-export const ITEMS = ["fireball", "transfusion", "waterhazard", "jelloshot", "all"];
+export const ITEMS = ["fireball", "transfusion", "waterhazard", "jelloshot"];
 const FILEPATH = '/mnt/data/sales';
 
 // SALES_TEMPLATE placeholders: {fireball} {transfusion} {waterhazard}
@@ -21,7 +21,7 @@ class SalesTracker {
         this.dataHandler = new DataHandler(FILEPATH, ITEMS);
         this.timeOutObject = undefined;
         this.counts = undefined;
-        this.loadData();
+        this.ready = this.loadData();
     }
 
     async loadData() {
