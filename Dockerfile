@@ -6,7 +6,7 @@ COPY ./src .
 
 RUN npm install -g npm@12.2.3
 
-RUN npm install express dotenv
+RUN npm ci
 
 EXPOSE 3249
 
