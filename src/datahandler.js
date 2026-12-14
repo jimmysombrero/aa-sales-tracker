@@ -5,7 +5,6 @@ class DataHandler {
         this.filePath = filePath;
         this.items = items;
         this.timeout = undefined;
-        this.clearTimeout = false;
     }
 
     async load() {
@@ -35,18 +34,15 @@ class DataHandler {
             const jsonString = JSON.stringify(data, null, 2);
             await fs.writeFile(this.filePath, jsonString, { flag: 'w+', encoding: 'utf8' });
         } catch (error) {
-            console.log("Couldn't save data.");
+            console.log("Couldn't save data.", error);
         }
     }
 
     saveData(data) {
-        if(this.clearTimeout === true) {
-            clearTimeout(this.timeout);
-        }
+        clearTimeout(this.timeout);
 
         this.timeout = setTimeout(async () => {
             await this.save(data);
-            this.clearTimeout = true;
         }, 500);
     }
 }
