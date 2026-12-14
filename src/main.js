@@ -17,6 +17,7 @@
 
 import dotenv from 'dotenv';
 import express from 'express';
+import crypto from 'node:crypto';
 import { SalesTracker, ITEMS } from './salestracker.js';
 import { TipWinner, WINNERS } from './tipwinner.js';
 
@@ -29,7 +30,13 @@ const app = express();
 const apiRouter = express.Router();
 const port = 3249;
 
-const SECRET = `${process.env.SALES_UPDATER_KEY}`;
+if(!process.env.SALES_UPDATER_KEY) {
+  console.error('Could not read API key.');
+  process.exit(1);
+}
+
+const SECRET = process.env.SALES_UPDATER_KEY;
+
 const PLATFORMS = ["twitch", "youtube"];
 
 // Request state lives on res.locals, never at module scope. A module-level
@@ -49,14 +56,22 @@ function sendChat(res, message) {
   res.status(200).type("text/plain").send(message);
 }
 
+function checkApiKey(userKey) {
+  if (typeof userKey !== 'string') {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(crypto.createHash('sha256').update(userKey).digest(), crypto.createHash('sha256').update(SECRET).digest());
+}
+
 //validate API key
 //also get parse the platform, item and item amount
 //all return values have to be 200 or twitch will reject the response
 const parseSalesGetRequest = (req, res, next) => {
   const key = req.query['key'];
 
-  if (SECRET !== key) {
-    return sendChat(res, "Could not validate API key.");
+  if (checkApiKey(key) === false) {
+    return sendChat(res, 'Could not validate API key.');
   }
 
   const sales = {
@@ -67,16 +82,16 @@ const parseSalesGetRequest = (req, res, next) => {
   const bypassChecks = (req.path === "/sales" || req.path === "/resetSales");
 
   //make sure the product is in the items array
-  if ((bypassChecks === false && sales.product === undefined) || 
-      (sales.product !== undefined && ITEMS.includes(sales.product) === false)) {
+  if ((bypassChecks === false && sales.product === undefined) ||
+    (sales.product !== undefined && ITEMS.includes(sales.product) === false)) {
     return sendChat(res, "Item must be one of fireball | transfusion | waterhazard");
   }
 
   const something = req.query['amount'];
-  //make sure amount is an integer less than or equal to 100
+  //make sure amount is an integer between 0 and 100.
   //hopefully we don't sell more than 100 drinks at a time
-  if ((bypassChecks === false && something === undefined) || 
-      (something !== undefined && (Number.isInteger(sales.amount) === false || sales.amount > 100))) {
+  if ((bypassChecks === false && something === undefined) ||
+    (something !== undefined && (Number.isInteger(sales.amount) === false || sales.amount < 0 || sales.amount > 100))) {
     return sendChat(res, "Amount must be an integer.");
   }
 
@@ -94,8 +109,8 @@ const parseSalesGetRequest = (req, res, next) => {
 const parseTipsWinner = (req, res, next) => {
   const key = req.query['key'];
 
-  if (SECRET !== key) {
-    return sendChat(res, "Could not validate API key.");
+  if (checkApiKey(key) === false) {
+    return sendChat(res, 'Could not validate API key.');
   }
 
   const winner = req.query['winner'];
@@ -171,13 +186,13 @@ async function main() {
   });
 
   apiRouter.get("/addWinner", parseTipsWinner, async (req, res) => {
-    const winners = await tipWinner.addWinner(res.locals.winner);
+    const winners = tipWinner.addWinner(res.locals.winner);
 
     sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
 
   apiRouter.get("/removeWinner", parseTipsWinner, async (req, res) => {
-    const winners = await tipWinner.removeWinner(res.locals.winner);
+    const winners = tipWinner.removeWinner(res.locals.winner);
 
     sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
@@ -201,6 +216,5 @@ async function main() {
   });
 }
 
-if (import.meta.main) {
-  main();
-}
+
+main();
