@@ -15,9 +15,6 @@ const YT_SALES_TEMPLATE =
 
 class SalesTracker {
     constructor() {
-        this.product;
-        this.amount;
-        this.platform;
         this.dataHandler = new DataHandler(FILEPATH, ITEMS);
         this.timeOutObject = undefined;
         this.counts = undefined;
@@ -51,7 +48,7 @@ class SalesTracker {
     getYtItemReply(item, soldAmount) {
         const itemReplies = {
             fireball: `CHEERS to selling ${soldAmount} shots of Fireball!`,
-            transfusion: `Alison as sold ${soldAmount} Good Luck Transfusions!`,
+            transfusion: `Alison has sold ${soldAmount} Good Luck Transfusions!`,
             waterhazard: `Alison has sold ${soldAmount} refreshing Water Hazards!`,
             jelloshot: `Happy Labor Day! Alison has sold ${soldAmount} Jell-O shots!`,
         };
@@ -69,7 +66,7 @@ class SalesTracker {
         const product = salesData.product;
         const amount = salesData.amount;
 
-        this.counts[product] = this.counts[product] + amount || amount;
+        this.counts[product] = (this.counts[product] ?? 0) + amount;
         
         this.dataHandler.saveData(this.counts);
 
@@ -81,7 +78,7 @@ class SalesTracker {
         const amount = salesData.amount;
 
         //don't go below zero when removing an item
-        this.counts[product] = Math.max(0, this.counts[product] - amount);
+        this.counts[product] = Math.max(0, (this.counts[product] ?? 0) - amount);
         this.dataHandler.saveData(this.counts);
 
         return this.counts[product];
@@ -106,11 +103,11 @@ class SalesTracker {
     }
 
     async reset() {
-        const sales = { fireball: 0, transfusion: 0, waterhazard: 0, jelloshot: 0 };
+        const sales = Object.fromEntries(ITEMS.map(item => [item, 0]));
         this.counts = sales;
-        this.dataHandler.saveData(sales);
 
-        return sales;
+        this.dataHandler.saveData(this.counts);
+        return this.counts;
     }
 }
 

@@ -24,14 +24,14 @@ class TipWinner {
     }
 
     addWinner(winner) {
-        this.winners[winner] = this.winners[winner] + 1 || 1;
+        this.winners[winner] = (this.winners[winner] ?? 0) + 1;
         this.dataHandler.saveData(this.winners);
 
         return this.winners;
     }
 
     removeWinner(winner) {
-        this.winners[winner] = Math.max(0, this.winners[winner] -1);
+        this.winners[winner] = Math.max(0, (this.winners[winner] ?? 0) - 1);
         this.dataHandler.saveData(this.winners);
 
         return this.winners;
@@ -42,12 +42,12 @@ class TipWinner {
     }
 
     resetWinners() {
-        const winners = {twitch: 0, youtube: 0, golfers: 0};
+        const winners = Object.fromEntries(WINNERS.map(item => [item, 0]));
+
         this.winners = winners;
+        this.dataHandler.saveData(this.winners);
 
-        this.dataHandler.saveData(winners);
-
-        return winners;
+        return this.winners;
     }
 
     resetWinner(winner) {
