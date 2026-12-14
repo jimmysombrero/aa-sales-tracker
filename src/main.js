@@ -135,10 +135,6 @@ async function main() {
 
   app.use("/api", apiRouter);
 
-  const imagesRouter = express.Router();
-  imagesRouter.use(express.static("/mnt/data/images"));
-  app.use("/images", imagesRouter);
-
   app.listen(port, () => {
     console.log(`Sales tracker listening on port ${port}`);
   });
