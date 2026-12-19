@@ -16,7 +16,6 @@ const YT_SALES_TEMPLATE =
 class SalesTracker {
     constructor() {
         this.dataHandler = new DataHandler(FILEPATH, ITEMS);
-        this.timeOutObject = undefined;
         this.counts = undefined;
         this.ready = this.loadData();
     }

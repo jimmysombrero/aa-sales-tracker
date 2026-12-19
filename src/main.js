@@ -5,13 +5,18 @@
 // (truncated at 400 bytes). So: mutations are GETs authorized by a ?key=
 // query param, and every response is the exact chat message to post.
 //
-// Routes:
-//   GET /sales                            -> daily sales (public)
-//   GET /sales?item=<item>                -> get daily sales for specific item (public)
-//   GET /add?item=<item>&key=<SECRET>     -> +1 to item sales
-//   GET /remove?item=<item>&key=<SECRET>  -> -1 to item sales (floor 0)
-//   GET /reset?key=<SECRET>               -> all item sales to 0
-//   GET /set?item=<item>&amount=<n>&key=.. -> correction hatch for miscounts
+// Routes (all under /api, all require ?key=<SECRET>):
+//   GET /api/sales?item=<item>&app=<platform>         -> sales totals (item optional)
+//   GET /api/add?item=<item>&amount=<n>&app=<platform>       -> add to item sales
+//   GET /api/remove?item=<item>&amount=<n>&app=<platform>    -> remove from item sales (floor 0)
+//   GET /api/setSales?item=<item>&amount=<n>&app=<platform>  -> correction hatch for miscounts
+//   GET /api/resetSales?app=<platform>                  -> all item sales to 0
+//   GET /api/addWinner?winner=<w>&key=<SECRET>          -> add tip winner
+//   GET /api/removeWinner?winner=<w>&key=<SECRET>       -> remove tip winner
+//   GET /api/resetWinner?winner=<w>&key=<SECRET>        -> reset one winner
+//   GET /api/resetWinners?key=<SECRET>                  -> reset all winners
+//   GET /api/lottoStats?key=<SECRET>                    -> lottery status (winner, prize pool, tickets left)
+//   GET /api/addLottoTicket?amount=<n>&ticketOwner=<user>&key=<SECRET> -> add lottery ticket
 //
 // Source of truth: widgets/tipwars/main.ts in the yt-tip-plugin repo.
 
@@ -20,9 +25,11 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { SalesTracker, ITEMS } from './salestracker.js';
 import { TipWinner, WINNERS } from './tipwinner.js';
+import { TicketTracker } from './tickettracker.js';
 
 const salesTracker = new SalesTracker();
 const tipWinner = new TipWinner();
+const ticketTracker = new TicketTracker();
 
 dotenv.config({ quiet: true });
 
@@ -30,7 +37,7 @@ const app = express();
 const apiRouter = express.Router();
 const port = 3249;
 
-if(!process.env.SALES_UPDATER_KEY) {
+if (!process.env.SALES_UPDATER_KEY) {
   console.error('Could not read API key.');
   process.exit(1);
 }
@@ -92,7 +99,7 @@ const parseSalesGetRequest = (req, res, next) => {
   //hopefully we don't sell more than 100 drinks at a time
   if ((bypassChecks === false && something === undefined) ||
     (something !== undefined && (Number.isInteger(sales.amount) === false || sales.amount < 0 || sales.amount > 100))) {
-    return sendChat(res, "Amount must be an integer.");
+    return sendChat(res, "Amount must be an integer between 0 and 100.");
   }
 
   if (PLATFORMS.includes(sales.platform) === false) {
@@ -126,12 +133,46 @@ const parseTipsWinner = (req, res, next) => {
   next();
 }
 
+const parseLottoData = (req, res, next) => {
+  const key = req.query['key'];
+
+  if (checkApiKey(key) === false) {
+    return sendChat(res, 'Could not validate API key');
+  }
+
+  const bypassChecks = req.path === "/lottoStats";
+
+  if (bypassChecks === false) {
+    const prizeAmount = req.query['amount'];
+    const amount = Number(prizeAmount);
+
+    //lottery tickets only have whole dollar amounts so we don't need to bother with cents
+    if (!Number.isInteger(amount) || amount < 0) {
+      console.log('invalid prize amount ', prizeAmount);
+      return sendChat(res, "Prize amount must be a non-negative integer.");
+    }
+
+    const user = req.query['ticketOwner'];
+
+    const owner = typeof user === "string" ? user.trim() : "";
+
+    if (owner.length < 4 || owner.length > 25) {
+      return sendChat(res, "Ticket owner must be between 4 and 25 characters.");
+    }
+
+    res.locals.user = owner;
+    res.locals.prizeAmount = amount;
+  }
+
+  next();
+}
+
 async function main() {
   app.get("/", (req, res) => {
     res.send("Nothing to see here!")
   });
 
-  await Promise.all([salesTracker.ready, tipWinner.ready]);
+  await Promise.all([salesTracker.ready, tipWinner.ready, ticketTracker.ready]);
 
   app.use("/api", apiRouter);
 
@@ -210,7 +251,28 @@ async function main() {
 
     sendChat(res, fill(tipWinner.getWinnerTemplate(), winners));
   });
+
+  apiRouter.get("/lottoStats", parseLottoData, async (req, res) => {
+    sendChat(res, ticketTracker.getReply());
+  });
+
+  apiRouter.get("/addLottoTicket", parseLottoData, async (req, res) => {
+    ticketTracker.addTicket(res.locals.prizeAmount, res.locals.user);
+
+    sendChat(res, ticketTracker.getReply());
+  });
 }
 
+main().catch((error) => {
+  console.error('Fatal error during startup.', error);
+  process.exit(1);
+});
 
-main();
+const dataHandlers = [salesTracker.dataHandler, tipWinner.dataHandler, ticketTracker.dataHandler];
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, async () => {
+    await Promise.all(dataHandlers.map(handler => handler.flush()));
+    process.exit(0);
+  });
+}

@@ -5,6 +5,7 @@ class DataHandler {
         this.filePath = filePath;
         this.items = items;
         this.timeout = undefined;
+        this.pending = undefined;
     }
 
     async load() {
@@ -17,8 +18,10 @@ class DataHandler {
             const stored = JSON.parse(data);
 
             for (const item of this.items) {
-                const n = stored?.[item];
-                if (typeof n === "number" && Number.isFinite(n)) counts[item] = n;
+                const value = stored?.[item];
+                if (typeof value === "string") counts[item] = value;
+                else if (typeof value === "number" && Number.isFinite(value)) counts[item] = value;
+                else if (Array.isArray(value)) counts[item] = value;
             }
 
             return counts;
@@ -32,7 +35,9 @@ class DataHandler {
     async save(data) {
         try {
             const jsonString = JSON.stringify(data, null, 2);
-            await fs.writeFile(this.filePath, jsonString, { flag: 'w+', encoding: 'utf8' });
+            const tempPath = `${this.filePath}.tmp`;
+            await fs.writeFile(tempPath, jsonString, { encoding: 'utf8' });
+            await fs.rename(tempPath, this.filePath);
         } catch (error) {
             console.log("Couldn't save data.", error);
         }
@@ -41,9 +46,22 @@ class DataHandler {
     saveData(data) {
         clearTimeout(this.timeout);
 
-        this.timeout = setTimeout(async () => {
-            await this.save(data);
+        this.pending = data;
+
+        this.timeout = setTimeout(() => {
+            this.flush();
         }, 500);
+    }
+
+    async flush() {
+        clearTimeout(this.timeout);
+
+        if (this.pending === undefined) return;
+
+        const data = this.pending;
+        this.pending = undefined;
+
+        await this.save(data);
     }
 }
 
