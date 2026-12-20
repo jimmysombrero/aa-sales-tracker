@@ -10,7 +10,7 @@ const MAX_TICKETS = 100;
 class TicketTracker {
     constructor() {
         this.prizePool = 0;
-        this.ticketsRemaining = 28;
+        this.ticketsRemaining = 30;
         this.dataHandler = new DataHandler(FILEPATH, ITEMS);
         this.currentWinner = null;
         this.tickets = [];
